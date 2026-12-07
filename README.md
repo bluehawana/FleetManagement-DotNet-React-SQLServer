@@ -1,525 +1,317 @@
-# 🚌 Fleet Management System
+# Fleet Management System
 
-> **A data-driven fleet management system that helps transport companies save $271,600/year**
+A full-stack fleet management dashboard for a city bus operator: a .NET 9 API with a Domain-Driven Design core, a Next.js front end, PostgreSQL, and Prometheus/Grafana monitoring, all runnable with Docker Compose.
 
-> **⚠️ Database Migration Notice**: This project has been migrated from SQL Server to PostgreSQL for better macOS compatibility. SQL Server on macOS (especially Apple Silicon) can have reliability issues, so PostgreSQL provides a more stable development experience.
+The dashboard turns fleet data into actions with a cost attached, for example "Bus #08 wastes $4,200/year in fuel: send the driver to training" or "Route 7 at 11 AM runs 15% full: cancel it". The scenarios are calibrated on public US Department of Transportation transit statistics; the fleet itself is mock data seeded on startup.
 
-[![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
-[![Next.js](https://img.shields.io/badge/Next.js-14-black?logo=next.js)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178C6?logo=typescript)](https://www.typescriptlang.org/)
-[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker)](https://www.docker.com/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql)](https://www.postgresql.org/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+> **Database note:** the project started on SQL Server (hence the repository name) and has been migrated to PostgreSQL, because SQL Server is unreliable on macOS, especially on Apple Silicon. The running code (EF Core with Npgsql), Docker Compose and the Kubernetes manifests all use PostgreSQL 16.
 
-## 📋 Table of Contents
+## Table of contents
 
-- [Overview](#overview)
-- [Business Value](#business-value)
+- [The problem](#the-problem)
 - [Features](#features)
-- [Tech Stack](#tech-stack)
-- [Quick Start](#quick-start)
+- [Tech stack](#tech-stack)
+- [Quick start](#quick-start)
 - [Architecture](#architecture)
-- [API Documentation](#api-documentation)
-- [Deployment](#deployment)
-- [US DOT Data Analysis](#us-dot-data-analysis)
-- [Screenshots](#screenshots)
-- [Contributing](#contributing)
+- [API](#api)
+- [US DOT data analysis](#us-dot-data-analysis)
+- [Load testing](#load-testing)
+- [Documentation](#documentation)
+- [Roadmap](#roadmap)
 - [License](#license)
 
-## 🎯 Overview
+## The problem
 
-Fleet Management System is a full-stack application designed for transport companies operating 100+ buses. It solves 5 critical business problems through real-time monitoring, predictive analytics, and actionable insights.
+Operators of modern buses (GPS, fuel sensors, passenger counters) collect plenty of data but still struggle to:
 
-**Built with real-world data**: Analyzed 924 months of US DOT transportation statistics to create realistic scenarios and calculations.
+- identify which buses and drivers waste fuel
+- detect routes that run nearly empty
+- prevent expensive breakdowns
+- optimise schedules and routes
+- show the return on any of these changes
 
-### The Problem
+The system is built manager-first: every insight comes with an estimated cost or saving.
 
-Transport companies with modern buses (equipped with GPS, fuel sensors, passenger counters) generate massive amounts of data but struggle to:
-- Identify which buses/drivers waste fuel
-- Detect routes running empty
-- Prevent expensive breakdowns
-- Optimize schedules and routes
-- Calculate actual ROI
+### Modelled business case
 
-### The Solution
+The business case in [API_BUSINESS_VALUE.md](API_BUSINESS_VALUE.md) models a hypothetical 100-bus operator; `GET /api/businessinsights/roi-summary` computes the same five categories from the seeded data. These are estimates for a demo scenario, not measured results from a real fleet.
 
-A manager-first dashboard that turns sensor data into **actionable insights with dollar amounts**:
-- "Bus #08 wastes $4,200/year in fuel → Send driver to training"
-- "Route 7 at 11 AM runs 15% full → Cancel and save $1,800/month"
-- "Bus #12 needs maintenance in 3 days → Schedule now or risk $5,000 breakdown"
+| Problem | Modelled annual cost | Modelled potential saving | Approach |
+|---|---|---|---|
+| Fuel waste | $102,000 | $102,000 | Identify inefficient buses and drivers, provide training |
+| Empty buses | $54,600 | $54,600 | Cancel or reschedule trips under 30% occupancy |
+| Driver habits | $102,000 | $102,000 | Rank drivers, find training needs, reward top performers |
+| Maintenance surprises | $28,000 | $28,000 | Predictive maintenance, fewer breakdowns |
+| Inefficient routes | $45,000 | $45,000 | Reduce delays, improve route profitability |
+| **Total** | **$331,600** | **$271,600** | |
 
-## 💰 Business Value
+With an assumed first-year system cost of $111,200, the model gives a 244% ROI and a payback period of about 3.5 months.
 
-### Problems Solved
+## Features
 
-| Problem | Annual Cost | Potential Savings | Solution |
-|---------|-------------|-------------------|----------|
-| **Fuel Waste** | $102,000 | $102,000 | Identify inefficient buses/drivers, provide training |
-| **Empty Buses** | $54,600 | $54,600 | Cancel routes with <30% occupancy, optimize schedules |
-| **Driver Habits** | $102,000 | $102,000 | Rank drivers, identify training needs, reward top performers |
-| **Maintenance Surprises** | $28,000 | $28,000 | Predictive maintenance, prevent breakdowns |
-| **Inefficient Routes** | $45,000 | $45,000 | Optimize routes, reduce delays, improve profitability |
-| **TOTAL** | **$331,600** | **$271,600** | **Complete fleet optimization** |
+**Manager dashboard**
+- Morning view of what needs attention today
+- KPIs: buses, passengers, revenue, fuel efficiency
+- Urgent alerts: maintenance due, delays, driver issues
+- Fleet status and savings opportunities with dollar amounts
 
-### ROI
+**Business insights**
+- Fuel waste: top wasters and annual cost per bus
+- Empty-bus detection: trips under 30% occupancy
+- Driver performance: rankings, training needs, bonus calculations
+- Maintenance alerts: urgent queue, planned vs. breakdown cost
+- Route optimisation: delays, profitability, alternatives
 
-- **System Cost (Year 1)**: $111,200
-- **Annual Savings**: $271,600
-- **ROI**: 244%
-- **Payback Period**: 3.5 months
+**Fleet management**
+- Bus CRUD: create, read, update mileage, retire
+- Maintenance scheduling and completion
+- Status tracking: operating, delayed, maintenance, out of service
 
-## ✨ Features
+**Monitoring**
+- Prometheus metrics at `/metrics` and fleet KPIs at `/api/fleet-kpis/prometheus`
+- Three provisioned Grafana dashboards: fleet operations, bus and driver monitoring, cost and financial health
+- Liveness, readiness and startup health endpoints
 
-### 🎛️ Manager Dashboard
-- **Morning View**: What needs attention TODAY
-- **KPIs**: Buses, passengers, revenue, fuel efficiency
-- **Urgent Alerts**: Maintenance due, delays, driver issues
-- **Fleet Status**: Real-time operating status
-- **AI Recommendations**: Savings opportunities with dollar amounts
+## Tech stack
 
-### 💡 Business Insights
-- **Fuel Waste Analysis**: Top wasters, annual cost per bus
-- **Empty Bus Detection**: Routes with <30% occupancy
-- **Driver Performance**: Rankings, training needs, bonus calculations
-- **Maintenance Alerts**: Urgent queue, cost comparison (planned vs. breakdown)
-- **Route Optimization**: Delay analysis, profitability, alternative suggestions
+| Layer | What is used |
+|---|---|
+| Backend | .NET 9, ASP.NET Core controllers, Entity Framework Core with Npgsql, MediatR, Swagger/OpenAPI, Serilog, prometheus-net |
+| Domain | Domain-Driven Design: aggregates (Bus, Route, Driver, DailyOperation), value objects, domain events, repositories and unit of work |
+| Frontend | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, TanStack React Query, Recharts, Axios, Zustand |
+| Database | PostgreSQL 16 |
+| Monitoring | Prometheus, Grafana 11 |
+| Infrastructure | Docker, Docker Compose, Nginx reverse proxy, Kubernetes manifests (`k8s/base`), a Helm chart skeleton (`helm/`) |
+| CI | GitHub Actions for the backend: build, unit tests, container image build and push, Trivy image scan |
+| Data analysis | Python scripts (pandas, matplotlib) over US DOT monthly transportation statistics |
+| Load testing | k6 |
 
-### 🚌 Fleet Management
-- **Bus CRUD**: Create, read, update, retire buses
-- **Maintenance Scheduling**: Schedule and complete maintenance
-- **Real-time Status**: Operating, delayed, maintenance, out of service
-- **Performance Tracking**: Fuel efficiency, on-time percentage, revenue
-
-### 📊 Analytics (Planned)
-- **Grafana Integration**: Real-time metrics dashboards
-- **Fuel Trends**: Historical and predictive analysis
-- **Ridership Patterns**: Peak times, seasonal trends
-- **Cost Breakdown**: Fuel, maintenance, operating costs
-
-## 🛠️ Tech Stack
-
-### Backend
-- **.NET 8** - Modern C# with minimal APIs
-- **Entity Framework Core** - ORM with SQL Server
-- **Domain-Driven Design** - Clean Architecture, aggregates, value objects
-- **Swagger/OpenAPI** - API documentation
-- **Serilog** - Structured logging
-
-### Frontend
-- **Next.js 14** - React framework with App Router
-- **TypeScript** - Type-safe development
-- **Tailwind CSS** - Utility-first styling
-- **React Query** - Data fetching and caching
-- **Recharts** - Data visualization
-- **Axios** - HTTP client
-
-### Infrastructure
-- **SQL Server 2022** - Relational database
-- **Docker** - Containerization
-- **Docker Compose** - Multi-container orchestration
-- **Nginx** - Reverse proxy and SSL termination
-- **Grafana** - Monitoring and analytics
-
-### DevOps
-- **GitHub Actions** - CI/CD (planned)
-- **Let's Encrypt** - Free SSL certificates
-- **VPS Deployment** - Production hosting
-
-## 🚀 Quick Start
+## Quick start
 
 ### Prerequisites
-- .NET 8 SDK
-- Node.js 20+
-- SQL Server 2022 (or Docker)
-- Docker & Docker Compose (optional)
 
-### Option 1: Local Development
+- Docker and Docker Compose, or
+- .NET 9 SDK, Node.js 18+ and a PostgreSQL 16 instance for local development
 
-#### 1. Start Backend
+### Option 1: Docker Compose
+
 ```bash
-cd backend/FleetManagement.API
-dotnet run
+docker-compose up -d      # or: make dev
 ```
-✅ API: http://localhost:5000
-✅ Swagger: http://localhost:5000/swagger
 
-#### 2. Start Frontend
+| Service | URL |
+|---|---|
+| Frontend | http://localhost:3000 |
+| Backend API (Swagger UI at the root) | http://localhost:5001 |
+| Grafana | http://localhost:3001 |
+| Prometheus | http://localhost:9090 |
+
+The API applies EF Core migrations and seeds mock data on first start. To reseed by hand:
+
 ```bash
+curl -X POST http://localhost:5001/api/seed/mock-data
+```
+
+### Option 2: Local development
+
+Point the API at your PostgreSQL instance through the `ConnectionStrings__DefaultConnection` environment variable (a Npgsql connection string). Note that `appsettings.json` still contains a SQL Server-style connection string from before the migration, so set the variable rather than relying on the file.
+
+```bash
+# Backend
+cd backend/FleetManagement.API
+export ConnectionStrings__DefaultConnection="Host=localhost;Port=5432;Database=FleetManagement;Username=<user>;Password=<password>"
+dotnet run                # http://localhost:5000, Swagger UI at the root in Development
+
+# Frontend
 cd frontend
 npm install
-npm run dev
-```
-✅ Dashboard: http://localhost:3000
-
-#### 3. Seed Data
-```bash
-curl -X POST http://localhost:5000/api/seed/mock-data
+npm run dev               # http://localhost:3000
 ```
 
-### Option 2: Docker
+The frontend reads the API address from `NEXT_PUBLIC_API_URL` (default `http://localhost:5000/api`).
+
+### Tests
 
 ```bash
-# Start all services
-docker-compose up -d
-
-# Seed data
-curl -X POST http://localhost:5000/api/seed/mock-data
-
-# Access services
-# Frontend: http://localhost:3000
-# Backend: http://localhost:5000
-# Grafana: http://localhost:3001
+make test                 # or: cd backend && dotnet test
 ```
 
-### Option 3: VPS Deployment
+The test project currently covers the `BusNumber` value object.
 
-See [DEPLOYMENT_VPS.md](DEPLOYMENT_VPS.md) for complete deployment guide.
+## Architecture
 
-## 🏗️ Architecture
-
-### Domain-Driven Design
+### Domain-Driven Design (FleetManagement.Core)
 
 ```
 FleetManagement.Core/
 ├── Aggregates/
-│   ├── BusAggregate/
-│   │   ├── Bus.cs (Aggregate Root)
-│   │   └── MaintenanceRecord.cs (Entity)
-│   ├── RouteAggregate/
-│   │   └── Route.cs (Aggregate Root)
-│   └── OperationAggregate/
-│       └── DailyOperation.cs (Aggregate Root)
-├── ValueObjects/
-│   ├── BusNumber.cs
-│   ├── Money.cs
-│   └── FuelEfficiency.cs
-├── DomainEvents/
-│   ├── BusCreated.cs
-│   ├── MaintenanceRequired.cs
-│   └── MaintenanceCompleted.cs
-└── Interfaces/
-    ├── IBusRepository.cs
-    ├── IRouteRepository.cs
-    └── IUnitOfWork.cs
+│   ├── BusAggregate/         Bus (root), MaintenanceRecord, BusStatus, events
+│   ├── DriverAggregate/      Driver, DriverShift
+│   ├── RouteAggregate/       Route
+│   └── OperationAggregate/   DailyOperation
+├── ValueObjects/             BusNumber, Money, FuelEfficiency
+├── DomainServices/           FleetOptimizationService
+├── Common/                   AggregateRoot, Entity, ValueObject, Result
+└── Interfaces/               IBusRepository, IRouteRepository, IOperationRepository, IUnitOfWork
 ```
 
-### Clean Architecture Layers
+### Layers
 
 ```
-┌─────────────────────────────────────┐
-│         API Layer (ASP.NET)         │
-│  Controllers, DTOs, Middleware      │
-└─────────────────────────────────────┘
-              ↓
-┌─────────────────────────────────────┐
-│      Application Layer (Core)       │
-│  Domain Logic, Aggregates, Events   │
-└─────────────────────────────────────┘
-              ↓
-┌─────────────────────────────────────┐
-│   Infrastructure Layer (EF Core)    │
-│  Repositories, DbContext, Configs   │
-└─────────────────────────────────────┘
-              ↓
-┌─────────────────────────────────────┐
-│         Database (SQL Server)       │
-│  Tables, Views, Stored Procedures   │
-└─────────────────────────────────────┘
+API (ASP.NET Core)           Controllers, DTOs, Swagger, metrics
+        ↓
+Core (domain)                Aggregates, value objects, domain events
+        ↓
+Infrastructure (EF Core)     DbContext, configurations, repositories, migrations, seeder
+        ↓
+PostgreSQL
 ```
 
-### Frontend Architecture
+### Frontend (Next.js App Router)
 
 ```
-frontend/
-├── src/
-│   ├── app/                    # Next.js App Router
-│   │   ├── page.tsx            # Main dashboard
-│   │   ├── insights/           # Business insights
-│   │   └── fleet/              # Fleet management
-│   ├── components/             # React components
-│   │   ├── dashboard/          # Dashboard components
-│   │   ├── charts/             # Chart components
-│   │   └── ui/                 # Base UI components
-│   ├── lib/                    # Utilities
-│   │   └── api-client.ts       # API client
-│   └── types/                  # TypeScript types
-│       └── index.ts            # Type definitions
+frontend/src/
+├── app/            Dashboard (page.tsx), kpi-dashboard, comprehensive (fleet overview),
+│                   monitoring, workshop (maintenance), analytics, insights,
+│                   activity-logs, settings, help
+├── components/     dashboard (KPI, alert and savings cards), layout (header, sidebar), ui
+├── lib/            api-client.ts
+└── types/          shared TypeScript types
 ```
 
-## 📚 API Documentation
+## API
 
-### Dashboard APIs
+Full interactive documentation is served by Swagger UI. Main endpoints:
 
 ```http
+# Dashboard
 GET /api/dashboard/kpis
 GET /api/dashboard/fleet-status
 GET /api/dashboard/fuel-efficiency-trends?days=30
 GET /api/dashboard/ridership-trends?days=30
 GET /api/dashboard/cost-analysis?days=30
 GET /api/dashboard/bus-performance?days=30
-```
 
-### Business Insights APIs
-
-```http
+# Business insights
 GET /api/businessinsights/fuel-wasters?days=30
 GET /api/businessinsights/empty-buses?days=30
 GET /api/businessinsights/driver-performance?days=30
 GET /api/businessinsights/maintenance-alerts
 GET /api/businessinsights/route-optimization?days=30
 GET /api/businessinsights/roi-summary?days=30
-```
 
-### Fleet Management APIs
-
-```http
+# Fleet
 GET    /api/bus
 GET    /api/bus/{id}
 GET    /api/bus/status/{status}
 GET    /api/bus/maintenance/required
+GET    /api/bus/statistics
 POST   /api/bus
 PUT    /api/bus/{id}/mileage
 POST   /api/bus/{id}/maintenance/schedule
 POST   /api/bus/{id}/maintenance/complete
 POST   /api/bus/{id}/retire
-GET    /api/bus/statistics
+
+# US DOT analytics
+GET /api/analytics/us-dot-insights
+GET /api/analytics/fuel-trends
+GET /api/analytics/ridership-patterns
+GET /api/analytics/cost-efficiency
+
+# Operations
+GET    /metrics
+GET    /api/fleet-kpis
+GET    /api/fleet-kpis/prometheus
+GET    /health, /health/live, /health/ready, /health/startup
+POST   /api/seed/mock-data
+DELETE /api/seed/clear-data
 ```
 
-See [API_BUSINESS_VALUE.md](API_BUSINESS_VALUE.md) for complete API documentation.
+See [API_BUSINESS_VALUE.md](API_BUSINESS_VALUE.md) for example responses.
 
-## 🚢 Deployment
+## US DOT data analysis
 
-### Docker Compose
+The scenarios are grounded in the US DOT monthly transportation statistics (924 monthly records, in `docs/datafromus/`). The Python scripts in `database/scripts/` explore, clean and analyse the 2015–2023 bus transit subset and produce the charts below.
 
-```yaml
-services:
-  sqlserver:    # SQL Server 2022
-  backend:      # .NET 8 API
-  frontend:     # Next.js 14
-  grafana:      # Monitoring
-  nginx:        # Reverse proxy
-```
+| Metric | 2015 | 2022 | Change |
+|---|---|---|---|
+| Diesel price | $2.71 | $5.00 | +85% |
+| Bus ridership | 406M | 246M | −39% |
+| Cost per passenger | $0.028 | $0.094 | +235% |
+| Recovery vs. pre-COVID ridership | – | 62% | – |
 
-### VPS Deployment
+![Fuel cost trends](database/data/analysis_output/fuel_cost_trends.png)
+*Diesel prices rose 85% from 2015 to 2022, peaking at $5.75 in June 2022.*
 
-1. **Copy files to VPS**
-2. **Configure DNS** (fleet.bluehawana.com)
-3. **Run Docker Compose**
-4. **Set up SSL** (Let's Encrypt)
-5. **Seed data**
-6. **Access at** https://fleet.bluehawana.com
+![Ridership trends](database/data/analysis_output/ridership_trends.png)
+*Ridership recovered to 62% of pre-pandemic levels.*
 
-See [DEPLOYMENT_VPS.md](DEPLOYMENT_VPS.md) for detailed instructions.
+![Cost efficiency](database/data/analysis_output/cost_efficiency.png)
+*Cost per passenger rose about fourfold.*
 
-## 📊 US DOT Data Analysis
+![Schedule optimisation](database/data/analysis_output/schedule_optimization.png)
+*Highest ridership in October; lowest fuel prices December to February.*
 
-### Real Data Insights (2015-2023)
+Recommendations drawn from the analysis:
 
-This project is powered by **real US Department of Transportation data** - 924 months of transit statistics analyzed to understand the true challenges facing transport companies.
+1. **Seasonal scheduling**: reduce frequency in July and August (lowest ridership).
+2. **Fuel hedging**: lock prices for Q2–Q3, historically the most expensive quarters.
+3. **Route optimisation**: concentrate service on high-ridership corridors.
+4. **Electrification**: reduce long-term exposure to diesel price swings.
 
-### Key Findings
+## Load testing
 
-| Metric | 2015 | 2022 | Change | Business Impact |
-|--------|------|------|--------|-----------------|
-| 🛢️ **Diesel Price** | $2.71 | $5.00 | **+85%** | Fuel costs doubled |
-| 👥 **Bus Ridership** | 406M | 246M | **-39%** | Lower revenue |
-| 💰 **Cost/Passenger** | $0.028 | $0.094 | **+235%** | Efficiency crisis |
-| 📈 **COVID Recovery** | - | 62% | - | Still rebuilding |
+`scripts/load-test.js` is a k6 test that mixes Prometheus/Grafana scraping traffic with dashboard and analytics requests, ramping to 200 virtual users over 17 minutes with separate thresholds for steady state and peak.
 
-### Fuel Cost Trends
-![Fuel Cost Trends](database/data/analysis_output/fuel_cost_trends.png)
-*Diesel prices increased 85% from 2015-2022, with peak at $5.75 in June 2022*
+A 17-minute run recorded by the author:
 
-### Ridership Patterns
-![Ridership Trends](database/data/analysis_output/ridership_trends.png)
-*COVID caused 72% drop; recovery at 62% of pre-pandemic levels*
-
-### Cost Efficiency Analysis
-![Cost Efficiency](database/data/analysis_output/cost_efficiency.png)
-*Cost per passenger increased 4x - the core problem this system solves*
-
-### Schedule Optimization
-![Schedule Optimization](database/data/analysis_output/schedule_optimization.png)
-*Best months: October | Cheapest fuel: December-February*
-
-### Optimization Recommendations
-
-Based on our analysis:
-
-1. **🗓️ Seasonal Scheduling** - Reduce service July-August (lowest ridership)
-2. **⛽ Fuel Hedging** - Lock prices for Q2-Q3 (historically expensive)
-3. **🚌 Route Optimization** - Focus on high-ridership corridors
-4. **🔋 Electrification** - Hedge against diesel volatility long-term
-
-> **Bottom Line**: Understanding these trends can save **15-20% on annual operating costs**
-
-## 📸 Screenshots
-
-### Main Dashboard
-![Dashboard](docs/screenshots/dashboard.png)
-*Morning view with KPIs, alerts, and savings opportunities*
-
-### Business Insights
-![Insights](docs/screenshots/insights.png)
-*Fuel waste, empty buses, driver performance, route optimization*
-
-### API Documentation
-![Swagger](docs/screenshots/swagger.png)
-*Interactive API documentation with Swagger UI*
-
-## ⚡ Performance & Load Testing
-
-### Production-Ready Performance
-
-The Fleet Management API has been rigorously tested with **k6 load testing** to ensure production readiness:
-
-| Metric | Result | Status |
-|--------|--------|--------|
-| **Total Requests** | 266,038 (17 min test) | ✅ |
-| **Throughput** | 260.8 req/s sustained | ✅ |
-| **Success Rate** | 99.99% | ✅ Excellent |
-| **Error Rate** | 0.00% | ✅ Zero errors |
-| **Avg Response Time** | 70.25ms | ✅ Fast |
-| **p(95) Response Time** | 253.13ms | ✅ <500ms target |
-| **p(99) Response Time** | 417.4ms | ✅ <1000ms target |
-| **Slow Requests** | 2 out of 266,038 (0.0007%) | ✅ Negligible |
-
-### Load Test Configuration
-
-**Test Duration**: 17 minutes with progressive load
-**Max Virtual Users**: 200
-**Traffic Pattern**: Simulates monitoring systems (Prometheus/Grafana) + dashboard users
-
-**Stage-Specific Thresholds**:
-- ✅ **Steady State** (50-100 VUs): <0.5% errors, <150ms avg response
-- ✅ **Peak Load** (200 VUs): <2% errors, <250ms avg response
-
-### Running Load Tests
+| Metric | Result |
+|---|---|
+| Requests | 266,038 (about 261 req/s) |
+| Average response time | 70.25 ms |
+| p95 / p99 | 253.13 ms / 417.4 ms |
+| Slow requests | 2 of 266,038 |
 
 ```bash
-# Full 17-minute comprehensive test
-k6 run scripts/load-test.js
-
-# Quick 30-second smoke test
-k6 run --duration 30s --vus 20 scripts/load-test.js
-
-# View detailed documentation
-cat scripts/README.md
-cat scripts/LOAD_TEST_CHEATSHEET.md
+k6 run scripts/load-test.js                          # full 17-minute test
+k6 run --duration 30s --vus 20 scripts/load-test.js  # 30-second smoke test
 ```
 
-**Reports Generated**: HTML and JSON reports in `reports/` directory
+The target defaults to `http://localhost:5001` and can be changed with `BASE_URL`. See [scripts/README.md](scripts/README.md) and [scripts/LOAD_TEST_CHEATSHEET.md](scripts/LOAD_TEST_CHEATSHEET.md).
 
-See [scripts/README.md](scripts/README.md) for complete load testing documentation.
+## Documentation
 
-## 📖 Documentation
+- [QUICK_START.md](QUICK_START.md): getting started
+- [FRONTEND_SETUP.md](FRONTEND_SETUP.md): frontend architecture
+- [API_BUSINESS_VALUE.md](API_BUSINESS_VALUE.md): API and business value
+- [DEPLOYMENT_VPS.md](DEPLOYMENT_VPS.md): VPS deployment with Docker Compose and Let's Encrypt
+- [docs/DDD_ARCHITECTURE.md](docs/DDD_ARCHITECTURE.md): Domain-Driven Design
+- [docs/REAL_WORLD_BUSINESS_CASE.md](docs/REAL_WORLD_BUSINESS_CASE.md): business case
+- [helm/fleet-management/README.md](helm/fleet-management/README.md): Helm chart notes
 
-- [QUICK_START.md](QUICK_START.md) - Get started in 5 minutes
-- [FRONTEND_SETUP.md](FRONTEND_SETUP.md) - Frontend architecture
-- [API_BUSINESS_VALUE.md](API_BUSINESS_VALUE.md) - API documentation
-- [DEPLOYMENT_VPS.md](DEPLOYMENT_VPS.md) - VPS deployment guide
-- [IPAD_WORKFLOW.md](IPAD_WORKFLOW.md) - iPad development guide
-- [scripts/README.md](scripts/README.md) - Load testing guide
-- [scripts/LOAD_TEST_CHEATSHEET.md](scripts/LOAD_TEST_CHEATSHEET.md) - Load test quick reference
-- [docs/REAL_WORLD_BUSINESS_CASE.md](docs/REAL_WORLD_BUSINESS_CASE.md) - Business case
-- [docs/DDD_ARCHITECTURE.md](docs/DDD_ARCHITECTURE.md) - DDD documentation
+## Roadmap
 
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
-## 📝 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 👤 Author
-
-**bluehawana**
-- GitHub: [@bluehawana](https://github.com/bluehawana)
-- Email: bluehawana@gmail.com
-
-## 🙏 Acknowledgments
-
-- **US DOT** - Transportation statistics data
-- **Volvo Group** - Inspiration for fleet management challenges
-- **Transport Companies** - Real-world problem validation
-
-## 📊 Project Stats
-
-- **Lines of Code**: ~7,000
-- **Files**: ~100
-- **Documentation**: ~3,000 lines
-- **Development Time**: 3 days
-- **Business Value**: $271,600/year
-
-## 🎯 Use Cases
-
-### For Transport Companies
-- Monitor 100+ bus fleet in real-time
-- Identify cost-saving opportunities
-- Optimize routes and schedules
-- Prevent expensive breakdowns
-- Improve driver performance
-
-### For Developers
-- Learn Domain-Driven Design
-- Study Clean Architecture
-- Practice full-stack development
-- Understand business value calculation
-- Portfolio project for job applications
-
-### For Interviews
-- Demonstrate technical skills (DDD, Clean Architecture)
-- Show business understanding (ROI, cost-benefit)
-- Explain real-world problem solving
-- Discuss architecture decisions
-- Present data-driven insights
-
-## 🚀 Roadmap
-
-### Phase 1: Core Features ✅
+**Done**
 - [x] Backend API with DDD
-- [x] Business Intelligence APIs
+- [x] Business intelligence APIs
 - [x] Frontend dashboard
-- [x] Docker deployment
+- [x] Docker Compose deployment with PostgreSQL
+- [x] Prometheus metrics and Grafana dashboards
+- [x] k6 load test
 
-### Phase 2: Enhanced Features ⏳
+**Next**
 - [ ] Fleet map with GPS tracking
-- [ ] Charts and data visualization
-- [ ] Maintenance scheduling UI
-- [ ] Driver management interface
-
-### Phase 3: Advanced Features 📋
-- [ ] Grafana integration
+- [ ] Maintenance scheduling and driver management UI
 - [ ] Real-time updates (SignalR)
-- [ ] Authentication and authorization
-- [ ] Mobile app (React Native)
+- [ ] Authentication and authorisation
+- [ ] Wider test coverage
+- [ ] Complete Helm chart templates
+- [ ] Multi-tenant support, audit logging, rate limiting
 
-### Phase 4: Enterprise Features 🔮
-- [ ] Multi-tenant support
-- [ ] Advanced analytics
-- [ ] Machine learning predictions
-- [ ] API rate limiting
-- [ ] Audit logging
+## License
 
-## 💡 Why This Project Matters
+MIT.
 
-This isn't just a technical demo - it's a **real solution to real problems**:
+## Author
 
-1. **Business Value**: Every feature saves money or makes money
-2. **Real Data**: Based on actual US DOT transportation statistics
-3. **Manager-First**: Designed for people who run transport companies
-4. **Production-Ready**: Docker, SSL, monitoring, documentation
-5. **Interview-Ready**: Demonstrates technical and business skills
-
-**This project shows you can build systems that matter.** 🚀
-
----
-
-**Built with ❤️ for transport companies that want to save money and optimize their fleets.**
+Harvad Li ([@bluehawana](https://github.com/bluehawana)). Thanks to the US Department of Transportation for the open transportation statistics.
